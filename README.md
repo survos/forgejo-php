@@ -52,6 +52,18 @@ $forge->createOrganizationHook('rutado', 'https://app.example.com/forge/hook', $
 It can stay `true` for a while after the first push into a repository created empty, so ask `branch()` when the
 answer matters.
 
+## Discovering what a forge holds
+
+```php
+$forge->publicOrganizations();                           // GET /orgs: no admin token or membership needed
+$forge->searchRepositories('rapp', max: 20);             // GET /repos/search on names
+$forge->searchRepositories('symfony-bundle', topic: true, sort: 'updated', order: 'desc', max: 100);
+```
+
+Both return what the client may see: public items anonymously, plus private ones the token can read. A forge
+that requires sign-in for everything (`REQUIRE_SIGNIN_VIEW`) answers anonymous reads with 403. Pass `max` on a
+forge you do not run: an empty search lists every public repository there.
+
 ## LFS
 
 ```php

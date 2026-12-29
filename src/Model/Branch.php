@@ -16,6 +16,6 @@ final readonly class Branch
     /** @param array<string, mixed> $a */
     public static function fromArray(array $a): self
     {
-        return new self((string) $a['name'], (string) ($a['commit']['id'] ?? ''), (bool) ($a['protected'] ?? false));
+        return new self((string) ($a['name'] ?? ''), (string) ($a['commit']['id'] ?? ''), (bool) ($a['protected'] ?? false));
     }
 }

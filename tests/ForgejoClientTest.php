@@ -140,6 +140,24 @@ final class ForgejoClientTest extends TestCase
         self::assertSame('download', json_decode($this->calls[0]['body'], true)['operation']);
     }
 
+    public function testPublicOrganizationsAndRepositorySearch(): void
+    {
+        $forge = $this->forge(static function (string $m, string $url): MockResponse {
+            if (str_contains($url, '/repos/search')) {
+                return new MockResponse('{"ok":true,"data":[{"full_name":"museado/rapp-cemeteries"},{"full_name":"museado/ra-016"},{"full_name":"museado/rappahannock-service"}]}', ['response_headers' => ['X-Total-Count' => '9']]);
+            }
+
+            return new MockResponse('[{"username":"bard"},{"username":"museado"}]');
+        }, pageSize: 3, token: null);
+
+        self::assertSame(['bard', 'museado'], array_map(static fn ($o) => $o->name, $forge->publicOrganizations()));
+        self::assertSame(['museado/rapp-cemeteries', 'museado/ra-016'], array_map(static fn ($r) => $r->fullName(), $forge->searchRepositories('rapp', topic: true, archived: false, sort: 'updated', order: 'desc', max: 2)));
+        self::assertSame('https://forge.test/api/v1/orgs?limit=3&page=1', $this->calls[0]['url']);
+        self::assertSame('https://forge.test/api/v1/repos/search?q=rapp&topic=true&sort=updated&order=desc&archived=false&limit=3&page=1', $this->calls[1]['url']);
+        self::assertCount(2, $this->calls, 'max stops paging');
+        self::assertArrayNotHasKey('authorization', $this->calls[0]['headers'], 'anonymous reads send no token');
+    }
+
     public function testRejectsUnsafePathSegments(): void
     {
         $this->expectException(\InvalidArgumentException::class);

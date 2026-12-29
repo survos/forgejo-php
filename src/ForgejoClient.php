@@ -122,6 +122,49 @@ final readonly class ForgejoClient
         return array_map(Repository::fromArray(...), $this->all('/orgs/'.self::segment($org).'/repos'));
     }
 
+    /**
+     * GET /orgs: the organizations this client may see without being a member. That means public ones, plus
+     * "limited" ones when signed in. Unlike organizations(), it needs no admin token and no membership: it is how
+     * one forge (or an anonymous reader) learns what another forge holds.
+     * A forge that requires sign-in for everything (REQUIRE_SIGNIN_VIEW) answers an anonymous client with 403.
+     *
+     * @param int|null $max stop after this many; a large public forge has thousands
+     *
+     * @return list<Organization>
+     */
+    public function publicOrganizations(?int $max = null): array
+    {
+        return array_map(Organization::fromArray(...), $this->all('/orgs', max: $max));
+    }
+
+    /**
+     * GET /repos/search: repositories visible to this client whose name (or description, or topics) matches.
+     * Pass $max on a forge you do not run: an empty query lists every public repository.
+     *
+     * @param string      $query              text to match; empty matches all
+     * @param bool        $topic              match $query against topics only, such as "symfony-bundle"
+     * @param bool        $includeDescription also match descriptions
+     * @param bool|null   $archived           true or false to filter; null for both
+     * @param string|null $sort               alpha, created, updated, size, git_size, lfs_size, stars, forks or id
+     * @param string|null $order              asc or desc
+     * @param int|null    $max                stop after this many
+     *
+     * @return list<Repository>
+     */
+    public function searchRepositories(string $query = '', bool $topic = false, bool $includeDescription = false, ?bool $archived = null, ?string $sort = null, ?string $order = null, ?int $max = null): array
+    {
+        if (null !== $order && !in_array($order, ['asc', 'desc'], true)) {
+            throw new \InvalidArgumentException('Order is asc or desc.');
+        }
+        $params = array_filter(['q' => $query, 'topic' => $topic, 'includeDesc' => $includeDescription, 'sort' => $sort, 'order' => $order],
+            static fn ($v): bool => null !== $v && '' !== $v && false !== $v);
+        if (null !== $archived) {
+            $params['archived'] = $archived;
+        }
+
+        return array_map(Repository::fromArray(...), $this->all('/repos/search', array_map(static fn ($v) => is_bool($v) ? ($v ? 'true' : 'false') : $v, $params), 'data', $max));
+    }
+
     /** @return list<Repository> GET /user/repos: the token owner's own and collaborative repositories */
     public function userRepositories(): array
     {
@@ -244,17 +287,29 @@ final readonly class ForgejoClient
     }
 
     /** @return list<array<string, mixed>> */
-    private function all(string $path): array
+    /**
+     * Read a list to the end, or to $max items.
+     *
+     * @param array<string, string|int|bool> $query    extra parameters, sent with every page
+     * @param string|null                    $envelope the key holding the list when the endpoint wraps it ({"ok":true,"data":[...]})
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function all(string $path, array $query = [], ?string $envelope = null, ?int $max = null): array
     {
         $rows = [];
         for ($page = 1;; ++$page) {
-            $response = $this->send('GET', $path, query: ['limit' => $this->pageSize, 'page' => $page]);
+            $response = $this->send('GET', $path, query: $query + ['limit' => $this->pageSize, 'page' => $page]);
             $batch = $this->decode($response);
-            if (!array_is_list($batch)) {
+            $batch = null === $envelope ? $batch : ($batch[$envelope] ?? null);
+            if (!is_array($batch) || !array_is_list($batch)) {
                 throw new ForgejoException("Forgejo GET $path did not return a list.");
             }
             array_push($rows, ...$batch);
             $total = $response->getHeaderLine('X-Total-Count');
+            if (null !== $max && count($rows) >= $max) {
+                return array_slice($rows, 0, $max);
+            }
             if (count($batch) < $this->pageSize || ('' !== $total && count($rows) >= (int) $total) || $page >= 1000) {
                 return $rows;
             }
